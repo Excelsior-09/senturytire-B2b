@@ -57,7 +57,6 @@ export default function ContactForm({
   preselectedNote = "",
 }: ContactFormProps) {
   const [form, setForm] = useState<FormState>(INITIAL_STATE);
-  const [recaptchaToken, setRecaptchaToken] = useState<string>("");
   const recaptchaRef = useRef<RecaptchaWidgetHandle | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<"idle" | "submitting" | "success" | "error">("idle");
@@ -115,9 +114,6 @@ export default function ContactForm({
     if (!form.consent) {
       errors.consent = "Please confirm consent so we can process your enquiry.";
     }
-    if (!recaptchaToken) {
-      errors.recaptcha = "Please complete the Google reCAPTCHA verification.";
-    }
     return errors;
   };
 
@@ -136,6 +132,19 @@ export default function ContactForm({
     setStatus("submitting");
 
     try {
+      let recaptchaToken = "";
+      try {
+        recaptchaToken = (await recaptchaRef.current?.execute()) || "";
+      } catch (err) {
+        setStatus("error");
+        setStatusMessage(
+          err instanceof Error
+            ? err.message
+            : "Security verification could not be completed. Please refresh the page and try again."
+        );
+        return;
+      }
+
       const res = await fetch("/api/contact", {
         method: "POST",
         headers: {
@@ -157,8 +166,6 @@ export default function ContactForm({
         if (data.errors) {
           setFieldErrors(data.errors);
         }
-        // Reset reCAPTCHA so user receives a fresh token on retry
-        setRecaptchaToken("");
         recaptchaRef.current?.reset();
         setStatus("error");
         setStatusMessage(
@@ -174,10 +181,8 @@ export default function ContactForm({
           "Thank you for your business enquiry. Your information has been submitted successfully. We will review your request through the appropriate business contact channel."
       );
       setForm(INITIAL_STATE);
-      setRecaptchaToken("");
       recaptchaRef.current?.reset();
     } catch {
-      setRecaptchaToken("");
       recaptchaRef.current?.reset();
       setStatus("error");
       setStatusMessage(
@@ -604,30 +609,9 @@ export default function ContactForm({
               )}
             </div>
 
-            {/* Google reCAPTCHA v2 Security Verification */}
+            {/* Google reCAPTCHA Security Verification */}
             <div>
-              <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[#061c36]">
-                Security Verification <span className="text-red-600">*</span>
-              </p>
-              <RecaptchaWidget
-                ref={recaptchaRef}
-                onVerify={(token) => {
-                  setRecaptchaToken(token);
-                  if (fieldErrors.recaptcha) {
-                    setFieldErrors((prev) => ({ ...prev, recaptcha: "" }));
-                  }
-                }}
-                onExpire={() => {
-                  setRecaptchaToken("");
-                  setFieldErrors((prev) => ({
-                    ...prev,
-                    recaptcha: "reCAPTCHA expired. Please verify again.",
-                  }));
-                }}
-                onError={() => {
-                  setRecaptchaToken("");
-                }}
-              />
+              <RecaptchaWidget ref={recaptchaRef} />
               {fieldErrors.recaptcha && (
                 <p className="mt-1.5 text-xs font-medium text-red-600">
                   {fieldErrors.recaptcha}

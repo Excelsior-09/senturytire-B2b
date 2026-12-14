@@ -1,12 +1,24 @@
 export interface RecaptchaVerificationResult {
   verified: boolean;
-  errorCode?: "MISSING_CONFIG" | "MISSING_TOKEN" | "INVALID_TOKEN" | "UPSTREAM_ERROR";
+  score?: number;
+  errorCode?:
+    | "MISSING_CONFIG"
+    | "MISSING_TOKEN"
+    | "INVALID_TOKEN"
+    | "LOW_SCORE"
+    | "ACTION_MISMATCH"
+    | "UPSTREAM_ERROR";
 }
 
 interface GoogleSiteVerifyResponse {
   success?: boolean;
+  score?: number;
+  action?: string;
   "error-codes"?: string[];
 }
+
+const MIN_V3_SCORE = 0.5;
+const EXPECTED_ACTION = "contact_enquiry";
 
 export async function verifyRecaptchaToken(
   token: unknown,
@@ -50,6 +62,20 @@ export async function verifyRecaptchaToken(
     if (!result?.success) {
       console.warn("[reCAPTCHA] Verification failed:", result?.["error-codes"] ?? []);
       return { verified: false, errorCode: "INVALID_TOKEN" };
+    }
+
+    // For reCAPTCHA v3 responses, enforce action & minimum confidence score
+    if (result.action && result.action !== EXPECTED_ACTION) {
+      console.warn("[reCAPTCHA] Unexpected action:", result.action);
+      return { verified: false, errorCode: "ACTION_MISMATCH" };
+    }
+
+    if (typeof result.score === "number") {
+      if (result.score < MIN_V3_SCORE) {
+        console.warn("[reCAPTCHA] Low v3 score rejected:", result.score);
+        return { verified: false, score: result.score, errorCode: "LOW_SCORE" };
+      }
+      return { verified: true, score: result.score };
     }
 
     return { verified: true };

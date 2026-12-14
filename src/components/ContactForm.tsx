@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
   Send,
@@ -15,6 +15,7 @@ import {
   PURCHASING_VOLUMES,
 } from "@/lib/validation";
 import { BUSINESS_EMAIL } from "@/data/products";
+import RecaptchaWidget, { type RecaptchaWidgetHandle } from "./RecaptchaWidget";
 
 interface ContactFormProps {
   preselectedCategories?: string[];
@@ -56,6 +57,8 @@ export default function ContactForm({
   preselectedNote = "",
 }: ContactFormProps) {
   const [form, setForm] = useState<FormState>(INITIAL_STATE);
+  const [recaptchaToken, setRecaptchaToken] = useState<string>("");
+  const recaptchaRef = useRef<RecaptchaWidgetHandle | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<"idle" | "submitting" | "success" | "error">("idle");
   const [statusMessage, setStatusMessage] = useState("");
@@ -112,6 +115,9 @@ export default function ContactForm({
     if (!form.consent) {
       errors.consent = "Please confirm consent so we can process your enquiry.";
     }
+    if (!recaptchaToken) {
+      errors.recaptcha = "Please complete the Google reCAPTCHA verification.";
+    }
     return errors;
   };
 
@@ -135,7 +141,10 @@ export default function ContactForm({
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          ...form,
+          recaptchaToken,
+        }),
       });
 
       const data = (await res.json()) as {
@@ -148,6 +157,9 @@ export default function ContactForm({
         if (data.errors) {
           setFieldErrors(data.errors);
         }
+        // Reset reCAPTCHA so user receives a fresh token on retry
+        setRecaptchaToken("");
+        recaptchaRef.current?.reset();
         setStatus("error");
         setStatusMessage(
           data.message ||
@@ -162,7 +174,11 @@ export default function ContactForm({
           "Thank you for your business enquiry. Your information has been submitted successfully. We will review your request through the appropriate business contact channel."
       );
       setForm(INITIAL_STATE);
+      setRecaptchaToken("");
+      recaptchaRef.current?.reset();
     } catch {
+      setRecaptchaToken("");
+      recaptchaRef.current?.reset();
       setStatus("error");
       setStatusMessage(
         "A network error prevented your enquiry from being delivered. Please check your connection and try again, or email admin@toumitrading.org."
@@ -584,6 +600,37 @@ export default function ContactForm({
               {fieldErrors.consent && (
                 <p className="mt-1.5 text-xs font-medium text-red-600">
                   {fieldErrors.consent}
+                </p>
+              )}
+            </div>
+
+            {/* Google reCAPTCHA v2 Security Verification */}
+            <div>
+              <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[#061c36]">
+                Security Verification <span className="text-red-600">*</span>
+              </p>
+              <RecaptchaWidget
+                ref={recaptchaRef}
+                onVerify={(token) => {
+                  setRecaptchaToken(token);
+                  if (fieldErrors.recaptcha) {
+                    setFieldErrors((prev) => ({ ...prev, recaptcha: "" }));
+                  }
+                }}
+                onExpire={() => {
+                  setRecaptchaToken("");
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    recaptcha: "reCAPTCHA expired. Please verify again.",
+                  }));
+                }}
+                onError={() => {
+                  setRecaptchaToken("");
+                }}
+              />
+              {fieldErrors.recaptcha && (
+                <p className="mt-1.5 text-xs font-medium text-red-600">
+                  {fieldErrors.recaptcha}
                 </p>
               )}
             </div>

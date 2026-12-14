@@ -102,7 +102,27 @@ export default function PrivacyPolicyPage() {
                 We collect only information relevant to B2B commercial
                 evaluation, apply input sanitization and spam-prevention checks,
                 and protect notification credentials exclusively in server-side
-                environment variables.
+                environment variables. The enquiry form is protected by Google
+                reCAPTCHA to prevent automated spam submissions; your use of
+                reCAPTCHA is subject to the{" "}
+                <a
+                  href="https://policies.google.com/privacy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-[#0a509d] underline"
+                >
+                  Google Privacy Policy
+                </a>{" "}
+                and{" "}
+                <a
+                  href="https://policies.google.com/terms"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-[#0a509d] underline"
+                >
+                  Terms of Service
+                </a>
+                .
               </p>
             </section>
 

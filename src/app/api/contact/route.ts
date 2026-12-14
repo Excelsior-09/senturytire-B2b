@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/rateLimit";
+import { verifyRecaptchaToken } from "@/lib/recaptcha";
 import { sendTelegramEnquiry } from "@/lib/telegram";
 import { validateContactSubmission } from "@/lib/validation";
 
@@ -22,7 +23,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         ok: false,
-        message: "Invalid request payload. Please check your form details and try again.",
+        message:
+          "Invalid request payload. Please check your form details and try again.",
       },
       { status: 400 }
     );
@@ -52,6 +54,42 @@ export async function POST(request: NextRequest) {
           ? "Your submission could not be processed. Please email admin@toumitrading.org directly if you need assistance."
           : "Please correct the highlighted fields and try again.",
         errors: validation.isSpam ? undefined : validation.errors,
+      },
+      { status: 400 }
+    );
+  }
+
+  const recaptchaToken =
+    body && typeof body === "object"
+      ? (body as Record<string, unknown>).recaptchaToken
+      : undefined;
+
+  const recaptchaResult = await verifyRecaptchaToken(recaptchaToken, clientIp);
+  if (!recaptchaResult.verified) {
+    if (
+      recaptchaResult.errorCode === "MISSING_CONFIG" ||
+      recaptchaResult.errorCode === "UPSTREAM_ERROR"
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message:
+            "Security verification is temporarily unavailable. Please try again shortly or email admin@toumitrading.org directly.",
+        },
+        { status: 503 }
+      );
+    }
+
+    return NextResponse.json(
+      {
+        ok: false,
+        message: "Please complete the Google reCAPTCHA verification and try again.",
+        errors: {
+          recaptcha:
+            recaptchaResult.errorCode === "MISSING_TOKEN"
+              ? "Please complete the Google reCAPTCHA check."
+              : "reCAPTCHA verification expired or failed. Please check the box again.",
+        },
       },
       { status: 400 }
     );

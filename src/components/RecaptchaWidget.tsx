@@ -40,13 +40,15 @@ interface RecaptchaWidgetProps {
 }
 
 const RECAPTCHA_SCRIPT_ID = "google-recaptcha-v2-script";
-const SITE_KEY = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY?.trim() || "";
+const BUILD_TIME_SITE_KEY = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY?.trim() || "";
 
 const RecaptchaWidget = forwardRef<RecaptchaWidgetHandle, RecaptchaWidgetProps>(
   function RecaptchaWidget({ onVerify, onExpire, onError }, ref) {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const widgetIdRef = useRef<number | null>(null);
     const callbacksRef = useRef({ onVerify, onExpire, onError });
+    const [siteKey, setSiteKey] = useState<string>(BUILD_TIME_SITE_KEY);
+    const [resolvingKey, setResolvingKey] = useState<boolean>(!BUILD_TIME_SITE_KEY);
     const [loadError, setLoadError] = useState(false);
 
     useEffect(() => {
@@ -69,8 +71,33 @@ const RecaptchaWidget = forwardRef<RecaptchaWidgetHandle, RecaptchaWidgetProps>(
       },
     }));
 
+    // Fallback runtime lookup if NEXT_PUBLIC_RECAPTCHA_SITE_KEY wasn't inlined at build time
     useEffect(() => {
-      if (!SITE_KEY) return;
+      if (BUILD_TIME_SITE_KEY) return;
+      let active = true;
+
+      fetch("/api/recaptcha-config", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : { siteKey: "" }))
+        .then((data: { siteKey?: string }) => {
+          if (!active) return;
+          if (data?.siteKey?.trim()) {
+            setSiteKey(data.siteKey.trim());
+          }
+        })
+        .catch(() => {
+          // Handled by fallback unconfigured notice
+        })
+        .finally(() => {
+          if (active) setResolvingKey(false);
+        });
+
+      return () => {
+        active = false;
+      };
+    }, []);
+
+    useEffect(() => {
+      if (!siteKey) return;
 
       let cancelled = false;
 
@@ -96,7 +123,7 @@ const RecaptchaWidget = forwardRef<RecaptchaWidgetHandle, RecaptchaWidgetProps>(
             widgetIdRef.current = window.grecaptcha!.render(
               containerRef.current,
               {
-                sitekey: SITE_KEY,
+                sitekey: siteKey,
                 theme: "light",
                 callback: (token: string) => callbacksRef.current.onVerify(token),
                 "expired-callback": () => callbacksRef.current.onExpire(),
@@ -155,12 +182,22 @@ const RecaptchaWidget = forwardRef<RecaptchaWidgetHandle, RecaptchaWidgetProps>(
         script?.removeEventListener("load", handleLoad);
         script?.removeEventListener("error", handleError);
       };
-    }, []);
+    }, [siteKey]);
 
-    if (!SITE_KEY) {
+    if (resolvingKey) {
+      return (
+        <div className="flex min-h-[78px] items-center rounded-sm border border-slate-200 bg-slate-50 px-4 text-xs text-slate-500">
+          Loading security verification...
+        </div>
+      );
+    }
+
+    if (!siteKey) {
       return (
         <div className="rounded-sm border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-          Security verification is not configured. Please contact{" "}
+          Security verification is not configured. Please ensure{" "}
+          <code>NEXT_PUBLIC_RECAPTCHA_SITE_KEY</code> is set and redeploy, or
+          contact{" "}
           <span className="font-semibold">admin@toumitrading.org</span>{" "}
           directly.
         </div>
